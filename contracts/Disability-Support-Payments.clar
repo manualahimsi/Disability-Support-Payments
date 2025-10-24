@@ -1,4 +1,3 @@
-(define-constant CONTRACT_OWNER tx-sender)
 (define-constant ERR_UNAUTHORIZED (err u100))
 (define-constant ERR_INVALID_AMOUNT (err u101))
 (define-constant ERR_BENEFICIARY_NOT_FOUND (err u102))
@@ -24,7 +23,7 @@
 (define-data-var contract-balance uint u0)
 (define-data-var total-beneficiaries uint u0)
 (define-data-var next-beneficiary-id uint u1)
-(define-data-var admin principal CONTRACT_OWNER)
+(define-data-var admin principal tx-sender)
 
 (define-map beneficiaries
     { beneficiary-id: uint }
@@ -55,6 +54,11 @@
 )
 
 (define-data-var next-payment-id uint u1)
+
+(define-map operators
+    { operator: principal }
+    { enabled: bool }
+)
 
 (define-private (calculate-payment-amount (disability-level uint))
     (if (is-eq disability-level DISABILITY_LEVEL_MILD)
@@ -149,12 +153,31 @@
     )
 )
 
+(define-read-only (is-operator (who principal))
+    (match (map-get? operators { operator: who })
+        data (get enabled data)
+        false
+    )
+)
+
 (define-public (set-admin (new-admin principal))
     (begin
         (asserts! (is-eq tx-sender (var-get admin)) ERR_UNAUTHORIZED)
         (asserts! (is-standard new-admin) ERR_INVALID_AMOUNT)
         (var-set admin new-admin)
         (ok true)
+    )
+)
+
+(define-public (set-operator
+        (who principal)
+        (enabled bool)
+    )
+    (begin
+        (asserts! (is-eq tx-sender (var-get admin)) ERR_UNAUTHORIZED)
+        (asserts! (is-standard who) ERR_INVALID_AMOUNT)
+        (map-set operators { operator: who } { enabled: enabled })
+        (ok enabled)
     )
 )
 
@@ -175,7 +198,9 @@
             (beneficiary-id (var-get next-beneficiary-id))
             (payment-amount (calculate-payment-amount disability-level))
         )
-        (asserts! (is-eq tx-sender (var-get admin)) ERR_UNAUTHORIZED)
+        (asserts! (or (is-eq tx-sender (var-get admin)) (is-operator tx-sender))
+            ERR_UNAUTHORIZED
+        )
         (asserts! (is-standard wallet) ERR_INVALID_AMOUNT)
         (asserts! (is-valid-disability-level disability-level)
             ERR_INVALID_DISABILITY_LEVEL
@@ -208,7 +233,9 @@
         (new-status uint)
     )
     (begin
-        (asserts! (is-eq tx-sender (var-get admin)) ERR_UNAUTHORIZED)
+        (asserts! (or (is-eq tx-sender (var-get admin)) (is-operator tx-sender))
+            ERR_UNAUTHORIZED
+        )
         (asserts!
             (or
                 (is-eq new-status STATUS_ACTIVE)
@@ -275,7 +302,9 @@
         (amount uint)
     )
     (begin
-        (asserts! (is-eq tx-sender (var-get admin)) ERR_UNAUTHORIZED)
+        (asserts! (or (is-eq tx-sender (var-get admin)) (is-operator tx-sender))
+            ERR_UNAUTHORIZED
+        )
         (asserts!
             (and (>= amount MIN_PAYMENT_AMOUNT) (<= amount MAX_PAYMENT_AMOUNT))
             ERR_INVALID_AMOUNT
